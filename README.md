@@ -4,4 +4,6 @@ Famous lines from 20th-century fiction type out one at a time in a glowing segme
 
 Live at [blackoutquotes.com](https://blackoutquotes.com).
 
+Each quote picks one of six machine typefaces (14-segment, slanted segment, thin tube, 5×7 dot-matrix, Special Elite typewriter, VT323 terminal) and one highlight colour. The highlighted words survive the blackout. Add `?style=seg|slant|tube|dots|elite|vt` to the URL to lock a typeface.
+
 Single static `index.html`, no build step. Deployed on Vercel. Edit the `QUOTES` array near the top of the script to change the quotes.
