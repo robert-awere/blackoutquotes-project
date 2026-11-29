@@ -96,6 +96,22 @@ body{margin:0;background:var(--void);color:var(--phosphor);overflow:hidden}
   background:transparent;border:1px solid rgba(243,242,236,.16);border-radius:2px;padding:8px 10px;cursor:pointer}
 .snd:hover{color:var(--phosphor);border-color:rgba(243,242,236,.4)}
 .snd:focus-visible{outline:1px solid var(--phosphor);outline-offset:3px}
+.hint{position:fixed;z-index:10;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(22px + env(safe-area-inset-bottom,0px));
+  font:10px/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:rgba(243,242,236,.3);pointer-events:none;transition:opacity .3s}
+body.paused .hint{opacity:0}
+.stage{cursor:pointer}
+.panel{position:fixed;z-index:9;box-sizing:border-box;width:min(384px,calc(100vw - 32px));padding:16px 18px 18px;
+  background:rgba(7,7,7,.94);border:1px solid rgba(243,242,236,.18);border-radius:3px;box-shadow:0 10px 40px rgba(0,0,0,.7);
+  display:flex;flex-direction:column;gap:10px;--hl:var(--phosphor)}
+.panel .pk{margin:0;font:10px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--hl)}
+.panel cite{display:block;font:italic 21px/1.2 var(--serif);color:var(--phosphor);text-wrap:balance}
+.panel .pa{margin:0;font:12px/1.4 var(--mono);letter-spacing:.06em;color:var(--phosphor-dim)}
+.panel .pr{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pbtn{font:10px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;text-decoration:none;color:var(--phosphor);
+  background:transparent;border:1px solid rgba(243,242,236,.28);border-radius:2px;padding:9px 11px;cursor:pointer}
+.pbtn:hover{border-color:var(--phosphor)}
+.pbtn:focus-visible{outline:1px solid var(--phosphor);outline-offset:3px}
+.pbtn.primary{border-color:var(--hl);color:var(--hl)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 @media (prefers-reduced-motion:reduce){
@@ -110,6 +126,17 @@ body{margin:0;background:var(--void);color:var(--phosphor);overflow:hidden}
 <div class="paper" id="paper" aria-hidden="true"></div>
 <div class="vignette" aria-hidden="true"></div>
 <main class="stage" id="stage"></main>
+<div class="hint" id="hint" aria-hidden="true">Tap to pause</div>
+<div class="panel" id="panel" role="dialog" aria-label="Paused quote" hidden>
+  <p class="pk">Paused</p>
+  <cite id="pBook"></cite>
+  <p class="pa" id="pMeta"></p>
+  <div class="pr">
+    <button class="pbtn primary" id="pSave" type="button">Save poem</button>
+    <a class="pbtn" id="pFind" target="_blank" rel="noopener">Find the book</a>
+    <button class="pbtn" id="pResume" type="button">Resume</button>
+  </div>
+</div>
 <button class="snd" id="snd" type="button" aria-pressed="false">Sound off</button>
 <div class="sr" id="live" aria-live="polite"></div>
 
@@ -260,6 +287,17 @@ const STYLES = [
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let paused = false;
+// like sleep, but the clock stops while the viewer has paused
+async function wait(ms) {
+  let left = ms, last = performance.now();
+  while (left > 0) {
+    await sleep(Math.min(left, 40));
+    const now = performance.now();
+    if (!paused) left -= now - last;
+    last = now;
+  }
+}
 const pickFrom = a => a[(Math.random() * a.length) | 0];
 const stage = document.getElementById("stage");
 const live = document.getElementById("live");
@@ -484,6 +522,7 @@ function place(q) {
   }
   Q.el.style.left = best[0] + "px"; Q.el.style.top = best[1] + "px";
   lastCenter = [best[0] + r.width / 2, best[1] + r.height / 2];
+  Q.style = style; Q.hl = hl; Q.q = q;
   return Q;
 }
 
@@ -508,11 +547,11 @@ async function type(Q) {
   const base = clamp(4200 / chars.length, 34, 72);
   Q.cursor.classList.add("typing");
   for (const s of Q.seq) {
-    if (s.space) { spaceClick(); await sleep(s.pause || base * rand(1.2, 1.8)); continue; }
+    if (s.space) { spaceClick(); await wait(s.pause || base * rand(1.2, 1.8)); continue; }
     s.el.classList.add("on");
     keyClick();
     moveCursor(Q, s, true);
-    await sleep(/[.,;:!?]/.test(s.ch) ? base * rand(3, 5) : base * rand(.6, 1.4));
+    await wait(/[.,;:!?]/.test(s.ch) ? base * rand(3, 5) : base * rand(.6, 1.4));
   }
   Q.cursor.classList.remove("typing");
   bell();
@@ -554,12 +593,215 @@ async function blackout(Q) {
     return b;
   });
   void Q.el.offsetWidth;
-  for (const b of bars) { b.classList.add("go"); markerSound(300); await sleep(rand(80, 140)); }
-  await sleep(380);
-  if (Q.keep.size) await sleep(1900);
+  for (const b of bars) { await wait(rand(80, 140)); b.classList.add("go"); markerSound(300); }
+  await wait(380);
+  if (Q.keep.size) await wait(1900);
+  await wait(0);
+  Q.fading = true;
+  if (paused) setPaused(false);
   Q.el.classList.add("fade");
   await sleep(850);
 }
+
+/* ---------- poem card (PNG) ---------- */
+const CARD_W = 1080, CARD_H = 1350;
+const svgCache = new Map();
+function svgImage(str, color, slant) {
+  const key = str + color + slant;
+  if (svgCache.has(key)) return svgCache.get(key);
+  let x = str.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ')
+    .replace(/<(polygon|circle) class="ghost"[^>]*\/>/g, "")
+    .replace(/class="seg"/g, slant ? `fill="${color}" stroke="${color}" stroke-width="3.5" stroke-linejoin="round"` : `fill="${color}"`);
+  const p = new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img); img.onerror = rej;
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(x);
+  });
+  svgCache.set(key, p);
+  return p;
+}
+async function renderPoem(Q) {
+  const {style, hl, q, keep} = Q;
+  const cv = document.createElement("canvas");
+  cv.width = CARD_W; cv.height = CARD_H;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#070707"; ctx.fillRect(0, 0, CARD_W, CARD_H);
+  const isFont = style.id === "elite" || style.id === "vt";
+  const family = style.id === "elite" ? '"Special Elite", "Courier New", monospace' : '"VT323", monospace';
+  const fScale = style.id === "elite" ? 1.3 : 1.45;
+  const slant = style.id === "slant";
+
+  // measure a word as a list of glyph boxes at size px
+  const measure = (word, px) => [...word].map(ch => {
+    if (isFont) { ctx.font = `${px * fScale}px ${family}`; return {ch, w: ctx.measureText(ch).width}; }
+    const str = style.glyph(ch, px);
+    return {ch, str, w: parseFloat(str.match(/width="([\d.]+)"/)[1])};
+  });
+  const layout = (text, px, maxW) => {
+    const lines = [[]]; let x = 0;
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+      const g = measure(word, px), cg = px * style.cg;
+      const ww = g.reduce((a, c) => a + c.w, 0) + cg * (g.length - 1);
+      const wg = px * style.wg;
+      if (x > 0 && x + wg + ww > maxW) { lines.push([]); x = 0; }
+      if (x > 0) x += wg;
+      lines[lines.length - 1].push({word, g, x, w: ww});
+      x += ww;
+    }
+    return lines;
+  };
+  const M = 110, maxW = CARD_W - 2 * M;
+  let px = 120, lines, lh;
+  for (;;) {
+    lines = layout(q.t, px, maxW); lh = px * 1.55;
+    if (lines.length * lh <= 760 || px < 30) break;
+    px *= .92;
+  }
+  const spx = 30, src = layout(`- ${q.b} / ${q.a} / ${q.y}`, spx, maxW), slh = spx * 1.6;
+  const blockH = lines.length * lh - (lh - px) + px * .9 + src.length * slh;
+  let y0 = Math.max(M, (CARD_H - 140 - blockH) / 2 + 20);
+
+  const drawGlyphs = async (g, x, y, size, color, glow1, glow2, alpha) => {
+    ctx.globalAlpha = alpha;
+    let cx = x;
+    for (const c of g) {
+      for (const [blur, col] of [[size * .3, glow2], [size * .05, glow1]]) {
+        ctx.save();
+        ctx.shadowBlur = blur; ctx.shadowColor = col;
+        if (isFont) {
+          ctx.font = `${size * fScale}px ${family}`; ctx.fillStyle = color; ctx.textBaseline = "middle";
+          ctx.fillText(c.ch, cx, y + size * .55);
+        } else {
+          const img = await svgImage(c.str, color, slant);
+          if (slant) { ctx.translate(cx + c.w / 2, y + size / 2); ctx.transform(1, 0, -Math.tan(9 * Math.PI / 180), 1, 0, 0); ctx.drawImage(img, -c.w / 2, -size / 2, c.w, size); }
+          else ctx.drawImage(img, cx, y, c.w, size);
+        }
+        ctx.restore();
+      }
+      cx += c.w + size * style.cg;
+    }
+    ctx.globalAlpha = 1;
+  };
+  const jag = (x, y, w, h) => {
+    ctx.beginPath();
+    const n = 6;
+    for (let i = 0; i <= n; i++) ctx.lineTo(x + w * i / n, y + rand(0, h * .08));
+    for (let i = n; i >= 0; i--) ctx.lineTo(x + w * i / n, y + h - rand(0, h * .08));
+    ctx.closePath(); ctx.fill();
+  };
+
+  // quote, all words lit, then bars over the redacted ones so the glow outlines them
+  let wi = 0; const bars = [];
+  for (let li = 0; li < lines.length; li++) {
+    const y = y0 + li * lh;
+    for (const w of lines[li]) {
+      const k = keep.has(wi);
+      await drawGlyphs(w.g, M + w.x, y, px, k ? hl.c : "#f3f2ec", k ? hl.g1 : "rgba(255,255,250,.8)", k ? hl.g2 : "rgba(255,255,250,.3)", 1);
+      if (!k) bars.push([M + w.x - px * .1, y - px * .14, w.w + px * .2, px * 1.28]);
+      wi++;
+    }
+  }
+  ctx.fillStyle = "#000";
+  // merge neighbouring bars on a line into one marker stroke
+  bars.reduce((acc, b) => {
+    const l = acc[acc.length - 1];
+    if (l && Math.abs(l[1] - b[1]) < 1 && b[0] - (l[0] + l[2]) < px * style.wg + 1) l[2] = b[0] + b[2] - l[0];
+    else acc.push(b.slice());
+    return acc;
+  }, []).forEach(b => jag(...b));
+
+  // attribution, uppercase faces only for the drawn styles
+  const sy = y0 + lines.length * lh - (lh - px) + px * .9;
+  for (let li = 0; li < src.length; li++)
+    for (const w of src[li]) await drawGlyphs(w.g, M + w.x, sy + li * slh, spx, "#f3f2ec", "rgba(255,255,250,.6)", "rgba(255,255,250,.2)", .6);
+
+  // footer mark in the 14-segment face
+  const seg = STYLES[0].glyph, mark = "BLACKOUTQUOTES.COM";
+  let fx = M;
+  for (const ch of mark) {
+    const str = seg(ch, 24), w = parseFloat(str.match(/width="([\d.]+)"/)[1]);
+    const img = await svgImage(str, "#f3f2ec", false);
+    ctx.globalAlpha = .55; ctx.drawImage(img, fx, CARD_H - 100, w, 24); ctx.globalAlpha = 1;
+    fx += w + 4;
+  }
+  ctx.fillStyle = hl.c; ctx.fillRect(M, CARD_H - 62, 54, 5);
+
+  // scanlines + vignette
+  ctx.fillStyle = "rgba(7,7,7,.55)";
+  for (let y = 0; y < CARD_H; y += 6) ctx.fillRect(0, y + 3, CARD_W, 2);
+  const vg = ctx.createRadialGradient(CARD_W / 2, CARD_H / 2, CARD_H * .3, CARD_W / 2, CARD_H / 2, CARD_H * .8);
+  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.6)");
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, CARD_W, CARD_H);
+  return new Promise(r => cv.toBlob(r, "image/png"));
+}
+
+/* ---------- pause + panel ---------- */
+const panel = document.getElementById("panel"), hint = document.getElementById("hint");
+const pSave = document.getElementById("pSave"), pFind = document.getElementById("pFind"), pResume = document.getElementById("pResume");
+if (matchMedia("(pointer:fine)").matches) hint.textContent = "Click or press space to pause";
+let pending = null;
+function positionPanel() {
+  if (!current) return;
+  const r = current.el.getBoundingClientRect(), ph = panel.offsetHeight, pw = panel.offsetWidth, m = 16;
+  let top = r.bottom + 18;
+  if (top + ph > innerHeight - 60) top = r.top - ph - 18;
+  if (top < m) top = Math.max(m, innerHeight - ph - 60);
+  panel.style.top = top + "px";
+  panel.style.left = clamp(r.left, m, innerWidth - pw - m) + "px";
+}
+function setPaused(v) {
+  if (v && (!current || current.fading)) return;
+  paused = v;
+  document.body.classList.toggle("paused", v);
+  if (v) {
+    const {q, hl} = current;
+    document.getElementById("pBook").textContent = q.b;
+    document.getElementById("pMeta").textContent = `${q.a} · ${q.y}`;
+    pFind.href = "https://openlibrary.org/search?q=" + encodeURIComponent(q.b + " " + q.a);
+    panel.style.setProperty("--hl", hl.c);
+    pSave.textContent = "Save poem";
+    panel.hidden = false;
+    positionPanel();
+    pSave.focus({preventScroll: true});
+    pending = {Q: current, blob: null};
+    const job = pending;
+    renderPoem(current).then(b => { job.blob = b; }, () => {});
+  } else {
+    panel.hidden = true;
+    pending = null;
+  }
+}
+function slug(s) { return s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+async function savePoem() {
+  if (!pending) return;
+  const job = pending;
+  pSave.textContent = "Saving…";
+  try {
+    const blob = job.blob || await renderPoem(job.Q);
+    const name = `blackout-${slug(job.Q.q.b)}.png`;
+    const file = new File([blob], name, {type: "image/png"});
+    if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({files: [file]})) {
+      try { await navigator.share({files: [file], title: "Blackout Quotes"}); pSave.textContent = "Saved"; return; }
+      catch (e) { if (e && e.name === "AbortError") { pSave.textContent = "Save poem"; return; } }
+    }
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    pSave.textContent = "Saved";
+  } catch (e) {
+    pSave.textContent = "Save failed, try again";
+  }
+}
+stage.addEventListener("click", () => setPaused(!paused));
+pResume.addEventListener("click", () => setPaused(false));
+pSave.addEventListener("click", savePoem);
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("button, a")) { if (e.key === "Escape") setPaused(false); return; }
+  if (e.key === " ") { e.preventDefault(); setPaused(!paused); }
+  else if (e.key === "Escape") setPaused(false);
+  else if ((e.key === "s" || e.key === "S") && paused) savePoem();
+});
+addEventListener("resize", () => { if (paused) positionPanel(); });
 
 /* ---------- main loop ---------- */
 let deck = [];
@@ -589,7 +831,7 @@ async function run() {
     Q.text = `${q.t} (${q.b}, ${q.a}, ${q.y})`;
     current = Q;
     await type(Q);
-    await sleep(5000);
+    await wait(5000);
     await blackout(Q);
     Q.el.remove();
     current = null;
