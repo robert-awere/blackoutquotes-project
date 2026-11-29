@@ -112,6 +112,7 @@ body.paused .hint{opacity:0}
 .pbtn:hover{border-color:var(--phosphor)}
 .pbtn:focus-visible{outline:1px solid var(--phosphor);outline-offset:3px}
 .pbtn.primary{border-color:var(--hl);color:var(--hl)}
+[hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 @media (prefers-reduced-motion:reduce){
@@ -740,14 +741,23 @@ const panel = document.getElementById("panel"), hint = document.getElementById("
 const pSave = document.getElementById("pSave"), pFind = document.getElementById("pFind"), pResume = document.getElementById("pResume");
 if (matchMedia("(pointer:fine)").matches) hint.textContent = "Click or press space to pause";
 let pending = null;
+// dock the panel in whichever screen corner sits furthest from the quote
 function positionPanel() {
   if (!current) return;
-  const r = current.el.getBoundingClientRect(), ph = panel.offsetHeight, pw = panel.offsetWidth, m = 16;
-  let top = r.bottom + 18;
-  if (top + ph > innerHeight - 60) top = r.top - ph - 18;
-  if (top < m) top = Math.max(m, innerHeight - ph - 60);
-  panel.style.top = top + "px";
-  panel.style.left = clamp(r.left, m, innerWidth - pw - m) + "px";
+  const q = current.el.getBoundingClientRect(), pw = panel.offsetWidth, ph = panel.offsetHeight;
+  const m = 20, vw = innerWidth, vh = innerHeight, bottomGap = 64; // clear the hint and sound button
+  const pad = 32, qx1 = q.left - pad, qy1 = q.top - pad, qx2 = q.right + pad, qy2 = q.bottom + pad;
+  const qcx = (q.left + q.right) / 2, qcy = (q.top + q.bottom) / 2;
+  const spots = [[m, m], [vw - pw - m, m], [m, vh - ph - bottomGap], [vw - pw - m, vh - ph - bottomGap]];
+  let best = null;
+  for (const [x, y] of spots) {
+    const ox = Math.max(0, Math.min(x + pw, qx2) - Math.max(x, qx1));
+    const oy = Math.max(0, Math.min(y + ph, qy2) - Math.max(y, qy1));
+    const score = ox * oy * 1000 - Math.hypot(x + pw / 2 - qcx, y + ph / 2 - qcy);
+    if (!best || score < best.score) best = {x, y, score};
+  }
+  panel.style.left = Math.max(m, best.x) + "px";
+  panel.style.top = Math.max(m, best.y) + "px";
 }
 function setPaused(v) {
   if (v && (!current || current.fading)) return;
@@ -762,11 +772,11 @@ function setPaused(v) {
     pSave.textContent = "Save poem";
     panel.hidden = false;
     positionPanel();
-    pSave.focus({preventScroll: true});
     pending = {Q: current, blob: null};
     const job = pending;
     renderPoem(current).then(b => { job.blob = b; }, () => {});
   } else {
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
     panel.hidden = true;
     pending = null;
   }
