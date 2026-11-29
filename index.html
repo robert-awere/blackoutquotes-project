@@ -789,7 +789,7 @@ async function renderPoem(Q) {
 /* ---------- pause + panel ---------- */
 const panel = document.getElementById("panel"), hint = document.getElementById("hint");
 const pSave = document.getElementById("pSave"), pFind = document.getElementById("pFind"), pResume = document.getElementById("pResume");
-hint.textContent = matchMedia("(pointer:fine)").matches ? "Space to pause · ← → to skip" : "Tap to pause · swipe to skip";
+hint.textContent = matchMedia("(pointer:fine)").matches ? "Space to pause · ← → to skip" : "Tap to pause · swipe for next";
 let pending = null;
 // dock the panel in whichever screen corner sits furthest from the quote
 function positionPanel() {
@@ -865,6 +865,39 @@ addEventListener("keydown", e => {
 });
 addEventListener("resize", () => { if (paused) positionPanel(); });
 
+/* fast blackout used when the viewer skips: every word gets a bar, then the screen clears */
+async function eradicate(Q) {
+  erasing = true;
+  try {
+    Q.cursor.remove();
+    const words = [...Q.words, ...Q.src];
+    const runs = [];
+    let run = null;
+    for (const w of words) {
+      const r = rel(Q, w), px = Q.src.includes(w) ? Q.chH * .34 : Q.chH;
+      if (run && Math.abs(run.y - r.y) < 2 && run.px === px) { run.r = r.x + r.w; run.h = Math.max(run.h, r.h); }
+      else { run = {x: r.x, y: r.y, r: r.x + r.w, h: r.h, px}; runs.push(run); }
+    }
+    const bars = runs.map(run => {
+      const b = document.createElement("div");
+      b.className = "bar";
+      const px = run.px * .16, py = run.px * .2;
+      Object.assign(b.style, {left: (run.x - px) + "px", top: (run.y - py) + "px",
+        width: (run.r - run.x + 2 * px) + "px", height: (run.h + 2 * py) + "px", clipPath: jagged(),
+        transitionDuration: "170ms"});
+      Q.el.appendChild(b);
+      return b;
+    });
+    void Q.el.offsetWidth;
+    for (const b of bars) { b.classList.add("go"); markerSound(170); await sleep(45); }
+    await sleep(220);
+    Q.el.style.transition = "opacity .3s ease";
+    Q.el.style.opacity = "0";
+    await sleep(320);
+    Q.el.remove();
+  } finally { erasing = false; }
+}
+
 /* ---------- main loop ---------- */
 const LANG = params.get("lang");
 // one properly shuffled deck per language, dealt in a fixed rhythm so the mix stays even
@@ -904,8 +937,10 @@ addEventListener("resize", () => {
 });
 
 /* skip / back: arrow keys, swipe */
+let erasing = false, atFirst = true;
 function skip(dir) {
-  if (current && current.fading) return;
+  if (erasing || skipTo || (current && current.fading)) return;
+  if (dir === "prev" && atFirst) return; // nothing earlier to go back to
   skipTo = dir;
 }
 let touch0 = null, swiped = 0;
@@ -914,7 +949,7 @@ stage.addEventListener("touchend", e => {
   if (!touch0) return;
   const t = e.changedTouches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
   touch0 = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = performance.now(); skip(dx < 0 ? "next" : "prev"); }
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = performance.now(); skip("next"); }
 }, {passive: true});
 
 async function run() {
@@ -930,6 +965,7 @@ async function run() {
   for (;;) {
     if (pos < hist.length - 1) pos++;
     else { hist.push(nextIndex()); pos = hist.length - 1; }
+    atFirst = pos === 0;
     const q = QUOTES[hist[pos]];
     const Q = place(q);
     Q.text = `${q.t} (${q.b}, ${q.a}, ${q.y})`;
@@ -946,9 +982,9 @@ async function run() {
       const dir = skipTo;
       skipTo = null;
       if (paused) setPaused(false);
-      if (current) { current.el.remove(); current = null; }
+      if (current) { await eradicate(current); current = null; }
       if (dir === "prev") pos = Math.max(-1, pos - 2);
-      await sleep(180);
+      await sleep(250);
     }
   }
 }
