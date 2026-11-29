@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blackout Typewriter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+/* Layout: full-bleed void. One glowing segment-display quote at a random spot, over a blacked-out newspaper that barely surfaces. */
+:root{
+  --void:#070707;
+  --newsprint:#1d1d1b;
+  --headline:#262624;
+  --marker:#000;
+  --phosphor:#f3f2ec;
+  --phosphor-dim:rgba(243,242,236,.5);
+  --ghost:rgba(243,242,236,.016);
+  --serif:"Old Standard TT","Times New Roman",Times,serif;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{margin:0;background:var(--void);color:var(--phosphor);overflow:hidden}
+
+/* ---- newspaper blackout backdrop ---- */
+.paper{position:fixed;inset:0;box-sizing:border-box;height:100%;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 24px max(20px,env(safe-area-inset-left,0px));
+  column-width:220px;column-gap:26px;column-fill:auto;column-rule:1px solid #121211;
+  font:12.5px/1.6 var(--serif);color:var(--newsprint);text-align:justify;hyphens:auto;
+  overflow:hidden;user-select:none;pointer-events:none}
+.mast{column-span:all;text-align:center;border-bottom:3px double #1a1a19;padding-bottom:10px;margin-bottom:14px}
+.mast h1{margin:0;font:700 clamp(34px,6.5vw,86px)/1 var(--serif);color:var(--headline);letter-spacing:.01em}
+.mast p{margin:8px 0 0;font:italic 13px/1 var(--serif);letter-spacing:.12em;text-transform:uppercase}
+.paper h2{margin:.2em 0 .35em;font:700 17px/1.15 var(--serif);color:var(--headline);text-align:left;break-after:avoid}
+.paper p{margin:0 0 .8em}
+.x{background:var(--marker);color:transparent;box-shadow:0 1px 0 1px var(--marker);border-radius:1px}
+.vignette{position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at center,rgba(7,7,7,.25) 0%,rgba(7,7,7,.65) 55%,rgba(0,0,0,.95) 100%)}
+
+/* ---- the display ---- */
+.stage{position:fixed;inset:0}
+.quote{position:absolute;width:max-content}
+.glow{filter:drop-shadow(0 0 1.4px rgba(255,255,250,.8)) drop-shadow(0 0 10px rgba(255,255,250,.3))}
+.quote::after{content:"";position:absolute;inset:-6px;pointer-events:none;z-index:4;
+  background:repeating-linear-gradient(to bottom,transparent 0 var(--sl-on),rgba(7,7,7,.82) var(--sl-on) var(--sl))}
+.body,.src{display:flex;flex-wrap:wrap}
+.src{opacity:.6}
+.w{display:flex;white-space:nowrap}
+.c{display:block;visibility:hidden}
+.c svg{display:block;overflow:visible}
+.c.on{visibility:visible;animation:flick 130ms linear}
+.seg{fill:var(--phosphor)}
+.ghost{fill:var(--ghost)}
+.keep .seg{fill:#fff}
+.cursor{position:absolute;z-index:2;background:var(--phosphor);animation:blink 1.05s steps(1) infinite}
+.cursor.typing{animation:none}
+.bar{position:absolute;z-index:3;background:var(--marker);transform:scaleX(0);transform-origin:left center}
+.bar.go{transform:scaleX(1);transition:transform 300ms cubic-bezier(.65,.05,.3,1)}
+.quote.fade{opacity:0;transition:opacity .8s ease}
+.quote.fade .keep{animation:flick 260ms linear 2}
+@keyframes flick{0%{opacity:0}30%{opacity:1}55%{opacity:.3}100%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+
+.snd{position:fixed;z-index:10;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));
+  font:10px/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--phosphor-dim);
+  background:transparent;border:1px solid rgba(243,242,236,.16);border-radius:2px;padding:8px 10px;cursor:pointer}
+.snd:hover{color:var(--phosphor);border-color:rgba(243,242,236,.4)}
+.snd:focus-visible{outline:1px solid var(--phosphor);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+@media (prefers-reduced-motion:reduce){
+  .c.on,.quote.fade .keep{animation:none}
+  .bar.go{transition-duration:1ms}
+  .cursor{animation:none}
+}
+</style>
+</head>
+<body>
+
+<div class="paper" id="paper" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<main class="stage" id="stage"></main>
+<button class="snd" id="snd" type="button" aria-pressed="false">Sound off</button>
+<div class="sr" id="live" aria-live="polite"></div>
+
+<script>
+(() => {
+"use strict";
+
+/* ---------- quotes ---------- */
+const QUOTES = [
+  {t:"So we beat on, boats against the current, borne back ceaselessly into the past.", b:"The Great Gatsby", a:"F. Scott Fitzgerald", y:1925},
+  {t:"It was a bright cold day in April, and the clocks were striking thirteen.", b:"Nineteen Eighty-Four", a:"George Orwell", y:1949},
+  {t:"Who controls the past controls the future: who controls the present controls the past.", b:"Nineteen Eighty-Four", a:"George Orwell", y:1949},
+  {t:"All animals are equal, but some animals are more equal than others.", b:"Animal Farm", a:"George Orwell", y:1945},
+  {t:"So it goes.", b:"Slaughterhouse-Five", a:"Kurt Vonnegut", y:1969},
+  {t:"Don't ever tell anybody anything. If you do, you start missing everybody.", b:"The Catcher in the Rye", a:"J. D. Salinger", y:1951},
+  {t:"You never really understand a person until you consider things from his point of view.", b:"To Kill a Mockingbird", a:"Harper Lee", y:1960},
+  {t:"Not all those who wander are lost.", b:"The Fellowship of the Ring", a:"J. R. R. Tolkien", y:1954},
+  {t:"The only people for me are the mad ones.", b:"On the Road", a:"Jack Kerouac", y:1957},
+  {t:"Many years later, as he faced the firing squad, Colonel Aureliano Buendía was to remember that distant afternoon when his father took him to discover ice.", b:"One Hundred Years of Solitude", a:"Gabriel García Márquez", y:1967},
+  {t:"I am an invisible man.", b:"Invisible Man", a:"Ralph Ellison", y:1952},
+  {t:"The sky above the port was the color of television, tuned to a dead channel.", b:"Neuromancer", a:"William Gibson", y:1984},
+  {t:"It was a pleasure to burn.", b:"Fahrenheit 451", a:"Ray Bradbury", y:1953},
+  {t:"Fear is the mind-killer.", b:"Dune", a:"Frank Herbert", y:1965},
+  {t:"Mother died today.", b:"The Stranger", a:"Albert Camus", y:1942},
+  {t:"I took a deep breath and listened to the old brag of my heart. I am, I am, I am.", b:"The Bell Jar", a:"Sylvia Plath", y:1963},
+  {t:"Don't Panic.", b:"The Hitchhiker's Guide to the Galaxy", a:"Douglas Adams", y:1979},
+  {t:"Isn't it pretty to think so?", b:"The Sun Also Rises", a:"Ernest Hemingway", y:1926},
+  {t:"The world breaks every one and afterward many are strong at the broken places.", b:"A Farewell to Arms", a:"Ernest Hemingway", y:1929},
+  {t:"The past is a foreign country: they do things differently there.", b:"The Go-Between", a:"L. P. Hartley", y:1953},
+  {t:"Stay gold, Ponyboy.", b:"The Outsiders", a:"S. E. Hinton", y:1967},
+  {t:"Ships at a distance have every man's wish on board.", b:"Their Eyes Were Watching God", a:"Zora Neale Hurston", y:1937},
+  {t:"It is our choices that show what we truly are, far more than our abilities.", b:"Harry Potter and the Chamber of Secrets", a:"J. K. Rowling", y:1998},
+];
+
+/* ---------- 14-segment glyph geometry ---------- */
+const W = 60, H = 100, T = 9, G = 1.6, h = T / 2;
+const L = h, R = W - h, TOP = h, BOT = H - h, MID = H / 2, C = W / 2;
+const hs = (x1, x2, y) => [[x1,y],[x1+h,y-h],[x2-h,y-h],[x2,y],[x2-h,y+h],[x1+h,y+h]];
+const vs = (x, y1, y2) => [[x,y1],[x+h,y1+h],[x+h,y2-h],[x,y2],[x-h,y2-h],[x-h,y1+h]];
+const dg = (x1, y1, x2, y2) => {
+  const sx = Math.sign(x2 - x1), sy = Math.sign(y2 - y1), a = T * .72, b = T * 1.25;
+  return [[x1,y1],[x1+sx*a,y1],[x2,y2-sy*b],[x2,y2],[x2-sx*a,y2],[x1,y1+sy*b]];
+};
+const ix = h + G; // inset from a stroke's centerline to the inner box
+const SEGS = {
+  a: hs(L+G, R-G, TOP),  d: hs(L+G, R-G, BOT),
+  g: hs(L+G, C-G, MID),  n: hs(C+G, R-G, MID),
+  f: vs(L, TOP+G, MID-G), e: vs(L, MID+G, BOT-G),
+  b: vs(R, TOP+G, MID-G), c: vs(R, MID+G, BOT-G),
+  i: vs(C, TOP+ix, MID-ix), l: vs(C, MID+ix, BOT-ix),
+  h: dg(L+ix, TOP+ix, C-ix, MID-ix), j: dg(R-ix, TOP+ix, C+ix, MID-ix),
+  k: dg(C-ix, MID+ix, L+ix, BOT-ix), m: dg(C+ix, MID+ix, R-ix, BOT-ix),
+};
+const pts = p => p.map(([x,y]) => x.toFixed(1)+","+y.toFixed(1)).join(" ");
+const SEGSTR = Object.fromEntries(Object.entries(SEGS).map(([k,v]) => [k, pts(v)]));
+
+const GLYPHS = {
+  A:"abcefgn",B:"abcdiln",C:"adef",D:"abcdil",E:"adefg",F:"aefg",G:"acdefn",H:"bcefgn",I:"adil",J:"bcde",
+  K:"efgjm",L:"def",M:"bcefhj",N:"bcefhm",O:"abcdef",P:"abefgn",Q:"abcdefm",R:"abefgnm",S:"acdfgn",T:"ail",
+  U:"bcdef",V:"efkj",W:"bcefkm",X:"hjkm",Y:"bcdfgn",Z:"adjk",
+  "0":"abcdefjk","1":"bcj","2":"abdegn","3":"abcdn","4":"bcfgn","5":"acdfgn","6":"acdefgn","7":"abc","8":"abcdefgn","9":"abcdfgn",
+  "-":"gn","_":"d","/":"jk","+":"gnil","=":"dgn","(":"jm",")":"hk","*":"ghijklmn","?":"abnl","&":"adeghjm"
+};
+const D = T * 1.15;
+const dot = (cx, y) => [[cx-D/2,y-D/2],[cx+D/2,y-D/2],[cx+D/2,y+D/2],[cx-D/2,y+D/2]];
+const tail = cx => [[cx-D/2+1,BOT+D/2-1],[cx+D/2,BOT+D/2-1],[cx-D*.2,BOT+D*1.6],[cx-D*.9,BOT+D*1.6]];
+const NARROW = {
+  ".":  {w:20, s:[dot(10,BOT)]},
+  ",":  {w:20, s:[dot(10,BOT), tail(10)]},
+  "'":  {w:18, s:[vs(9,0,28)]},
+  '"':  {w:32, s:[vs(9,0,28), vs(23,0,28)]},
+  ":":  {w:20, s:[dot(10,34), dot(10,BOT)]},
+  ";":  {w:20, s:[dot(10,34), dot(10,BOT), tail(10)]},
+  "!":  {w:20, s:[vs(10,0,72), dot(10,BOT)]},
+};
+const CLEAN = {"‘":"'","’":"'","“":'"',"”":'"',"—":"-","–":"-","…":"."};
+const norm = ch => (CLEAN[ch] || ch).normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
+
+function glyph(ch, px) {
+  ch = norm(ch);
+  const nar = NARROW[ch];
+  let w = W, body = "";
+  if (nar) { w = nar.w; body = nar.s.map(s => `<polygon class="seg" points="${pts(s)}"/>`).join(""); }
+  else {
+    const lit = GLYPHS[ch] || "";
+    for (const k in SEGSTR) body += `<polygon class="${lit.includes(k) ? "seg" : "ghost"}" points="${SEGSTR[k]}"/>`;
+  }
+  return `<svg viewBox="0 0 ${w} ${H}" width="${(px*w/H).toFixed(2)}" height="${px.toFixed(2)}" aria-hidden="true">${body}</svg>`;
+}
+
+/* ---------- utilities ---------- */
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const stage = document.getElementById("stage");
+const live = document.getElementById("live");
+
+/* ---------- sound (opt-in) ---------- */
+let ac = null, noise = null, soundOn = false;
+const sndBtn = document.getElementById("snd");
+sndBtn.addEventListener("click", () => {
+  soundOn = !soundOn;
+  if (soundOn && !ac) {
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      noise = ac.createBuffer(1, ac.sampleRate * .6, ac.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { ac = null; }
+  }
+  if (ac) ac.resume();
+  sndBtn.textContent = soundOn ? "Sound on" : "Sound off";
+  sndBtn.setAttribute("aria-pressed", String(soundOn));
+});
+function burst(freq, q, vol, dur) {
+  if (!soundOn || !ac) return;
+  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .003);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + dur + .02);
+}
+const keyClick = () => burst(rand(2200, 3600), 1.4, .5, .035);
+const spaceClick = () => burst(900, 1, .35, .06);
+const markerSound = ms => burst(rand(500, 800), .7, .12, ms / 1000);
+
+/* ---------- newspaper backdrop ---------- */
+(function buildPaper() {
+  const words = ("the of and a to in that was for on with as by at from council harbor weather tuesday markets reported " +
+    "said would official morning ministry yesterday evening city river railway committee strike wages prices " +
+    "correspondent police inquiry street station shipping cargo grain coal union election candidate mayor court " +
+    "witness verdict jury telegram dispatch abroad treaty delegation envoy cabinet parliament motor accident bridge " +
+    "theatre opening season orchestra fashion bulletin forecast rain frost north south harvest farmers dock mill " +
+    "factory hours night quiet crowd gathered square announced denied confirmed expected late early again despite " +
+    "under after before nearly almost every several many fewer women men children families local national lost " +
+    "found letter archive photograph wire printed column edition reader page silence memory distant afternoon").split(" ");
+  const heads = ["Council Votes on River Bridge","Late Frost Threatens Harvest","Strike Enters Third Week","Envoy Returns Without Treaty",
+    "Night Train Delayed at Junction","Mill Hours Cut Again","Crowd Gathers in Square","Letters to the Editor","Shipping Notes",
+    "Verdict Expected Friday","Theatre Season Opens","Weather and Tides"];
+  const pick = () => words[(Math.random() * words.length) | 0];
+  let html = `<header class="mast"><h1>The <span class="x">Evening</span> Ledger</h1><p>Vol. LXXII · No. 214 · <span class="x">Late City Edition</span> · Price Five Cents</p></header>`;
+  for (let p = 0; p < 70; p++) {
+    if (p % 4 === 0) html += `<h2>${heads[(p / 4) % heads.length]}</h2>`;
+    const n = (rand(40, 95)) | 0, toks = [];
+    for (let i = 0; i < n; i++) toks.push(pick());
+    toks[0] = toks[0][0].toUpperCase() + toks[0].slice(1);
+    let out = "", i = 0, red = Math.random() < .7;
+    while (i < n) {
+      const run = red ? (rand(3, 14) | 0) : (rand(1, 3) | 0);
+      const chunk = toks.slice(i, i + run).join(" ");
+      out += red ? `<span class="x">${chunk}</span> ` : chunk + " ";
+      i += run; red = !red;
+    }
+    html += `<p>${out.trim()}.</p>`;
+  }
+  document.getElementById("paper").innerHTML = html;
+})();
+
+/* ---------- build one quote ---------- */
+function build(q, chH) {
+  const el = document.createElement("div");
+  el.className = "quote";
+  const glow = document.createElement("div");
+  glow.className = "glow";
+  el.appendChild(glow);
+  const sl = Math.max(3, Math.round(chH / 15));
+  el.style.setProperty("--sl", sl + "px");
+  el.style.setProperty("--sl-on", Math.max(2, Math.round(sl * .6)) + "px");
+  const seq = [];
+  const line = (text, px, cls) => {
+    const box = document.createElement("div");
+    box.className = cls;
+    box.style.columnGap = (px * .46) + "px";
+    box.style.rowGap = (px * .5) + "px";
+    const words = text.split(/\s+/).filter(Boolean);
+    const wEls = [];
+    words.forEach((word, wi) => {
+      const w = document.createElement("span");
+      w.className = "w"; w.style.gap = (px * .15) + "px";
+      for (const ch of word) {
+        const c = document.createElement("span");
+        c.className = "c"; c.innerHTML = glyph(ch, px);
+        w.appendChild(c);
+        seq.push({el: c, ch, px});
+      }
+      box.appendChild(w); wEls.push(w);
+      if (wi < words.length - 1) seq.push({space: true});
+    });
+    glow.appendChild(box);
+    return wEls;
+  };
+  const words = line(q.t, chH, "body");
+  const srcPx = Math.max(10, chH * .34);
+  const gap = document.createElement("div");
+  gap.style.height = Math.max(10, chH * .8) + "px";
+  glow.appendChild(gap);
+  seq.push({space: true, pause: 420});
+  const src = line(`- ${q.b} · ${q.a} · ${q.y}`.replace(/·/g, "/"), srcPx, "src");
+  const cursor = document.createElement("div");
+  cursor.className = "cursor";
+  glow.appendChild(cursor);
+  return {el, seq, words, src, cursor, chH};
+}
+
+let lastCenter = null, current = null;
+
+function place(q) {
+  const vw = innerWidth, vh = innerHeight - 44, m = Math.max(20, Math.min(vw, vh) * .05);
+  const len = q.t.length;
+  let chH = clamp(Math.sqrt(.11 * vw * vh / (len * 1.25)), 15, 82);
+  const longest = Math.max(...q.t.split(/\s+/).map(w => w.length));
+  chH = Math.min(chH, (vw - 2 * m) / (longest * .76));
+  let Q;
+  for (let tries = 0; tries < 10; tries++) {
+    if (Q) Q.el.remove();
+    Q = build(q, chH);
+    const minW = longest * chH * .76;
+    const maxW = vw < 640 ? vw - 2 * m : clamp(vw * rand(.38, .66), minW, vw - 2 * m);
+    Q.el.style.maxWidth = maxW + "px";
+    Q.el.style.left = "0px"; Q.el.style.top = "0px";
+    stage.appendChild(Q.el);
+    const r = Q.el.getBoundingClientRect();
+    if (r.width <= vw - 2 * m && r.height <= vh - 2 * m) break;
+    chH *= .87;
+  }
+  const r = Q.el.getBoundingClientRect();
+  const spanX = Math.max(0, vw - 2 * m - r.width), spanY = Math.max(0, vh - 2 * m - r.height);
+  let best = null, bestD = -1;
+  for (let i = 0; i < 14; i++) {
+    const x = m + Math.random() * spanX, y = m + Math.random() * spanY;
+    const cx = x + r.width / 2, cy = y + r.height / 2;
+    const d = lastCenter ? Math.hypot(cx - lastCenter[0], cy - lastCenter[1]) : 1e9;
+    if (d > Math.min(vw, vh) * .35) { best = [x, y]; break; }
+    if (d > bestD) { bestD = d; best = [x, y]; }
+  }
+  Q.el.style.left = best[0] + "px"; Q.el.style.top = best[1] + "px";
+  lastCenter = [best[0] + r.width / 2, best[1] + r.height / 2];
+  Q.x = best[0]; Q.y = best[1];
+  return Q;
+}
+
+function rel(Q, node) {
+  const a = Q.el.getBoundingClientRect(), b = node.getBoundingClientRect();
+  return {x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height};
+}
+function moveCursor(Q, node, px, after) {
+  const r = rel(Q, node), barH = px * T / H;
+  const x = after ? r.x + r.w + px * .15 : r.x;
+  Object.assign(Q.cursor.style, {left: x + "px", top: (r.y + px - barH) + "px", width: (px * .6) + "px", height: barH + "px"});
+}
+
+async function type(Q) {
+  const chars = Q.seq.filter(s => !s.space);
+  const base = clamp(4200 / chars.length, 34, 72);
+  Q.cursor.classList.add("typing");
+  let last = null;
+  for (const s of Q.seq) {
+    if (s.space) { spaceClick(); await sleep(s.pause || base * rand(1.2, 1.8)); continue; }
+    moveCursor(Q, s.el, s.px, false);
+    s.el.classList.add("on");
+    keyClick();
+    last = s;
+    moveCursor(Q, s.el, s.px, true);
+    await sleep(/[.,;:!?]/.test(s.ch) ? base * rand(3, 5) : base * rand(.6, 1.4));
+  }
+  Q.cursor.classList.remove("typing");
+  live.textContent = `${Q.seq.filter(s=>!s.space).map(s=>s.ch).join("")}`;
+}
+
+function jagged() {
+  const top = [], bot = [], n = 7;
+  for (let i = 0; i <= n; i++) {
+    const x = (i / n * 100).toFixed(1);
+    top.push(`${x}% ${rand(0, 9).toFixed(1)}%`);
+    bot.unshift(`${x}% ${(100 - rand(0, 9)).toFixed(1)}%`);
+  }
+  return `polygon(${top.join(",")},${bot.join(",")})`;
+}
+
+async function blackout(Q) {
+  Q.cursor.remove();
+  // choose the words that survive (the found poem)
+  const cand = [];
+  Q.words.forEach((w, i) => { if ((w.dataset.t || "").replace(/[^A-Za-z]/g, "").length >= 4) cand.push(i); });
+  const nKeep = Q.words.length <= 4 ? 1 : Q.words.length <= 12 ? 2 : 3;
+  const keep = new Set();
+  while (keep.size < Math.min(nKeep, cand.length)) keep.add(cand[(Math.random() * cand.length) | 0]);
+
+  const runs = [];
+  const collect = (list, keepSet, px) => {
+    let run = null;
+    list.forEach((w, i) => {
+      if (keepSet && keepSet.has(i)) { w.classList.add("keep"); run = null; return; }
+      const r = rel(Q, w);
+      if (run && Math.abs(run.y - r.y) < 2) { run.r = r.x + r.w; }
+      else { run = {x: r.x, y: r.y, r: r.x + r.w, h: r.h, px}; runs.push(run); }
+    });
+  };
+  collect(Q.words, keep, Q.chH);
+  collect(Q.src, null, Q.chH * .34);
+
+  const bars = runs.map(run => {
+    const b = document.createElement("div");
+    b.className = "bar";
+    const px = run.px * .16, py = run.px * .2;
+    Object.assign(b.style, {left: (run.x - px) + "px", top: (run.y - py) + "px",
+      width: (run.r - run.x + 2 * px) + "px", height: (run.h + 2 * py) + "px", clipPath: jagged()});
+    Q.el.appendChild(b);
+    return b;
+  });
+  void Q.el.offsetWidth;
+  for (const b of bars) { b.classList.add("go"); markerSound(300); await sleep(rand(80, 140)); }
+  await sleep(380);
+  if (keep.size) await sleep(1900);
+  Q.el.classList.add("fade");
+  await sleep(850);
+}
+
+/* ---------- main loop ---------- */
+let deck = [];
+function next() {
+  if (!deck.length) {
+    deck = QUOTES.map((_, i) => i).sort(() => Math.random() - .5);
+  }
+  return QUOTES[deck.pop()];
+}
+
+addEventListener("resize", () => {
+  if (!current) return;
+  const r = current.el.getBoundingClientRect();
+  current.el.style.left = clamp(r.left, 12, Math.max(12, innerWidth - r.width - 12)) + "px";
+  current.el.style.top = clamp(r.top, 12, Math.max(12, innerHeight - r.height - 12)) + "px";
+});
+
+async function run() {
+  await (document.fonts ? document.fonts.ready : Promise.resolve());
+  await sleep(700);
+  for (;;) {
+    const q = next();
+    const Q = place(q);
+    Q.words.forEach((w, i) => { w.dataset.t = q.t.split(/\s+/).filter(Boolean)[i]; });
+    current = Q;
+    await type(Q);
+    await sleep(5000);
+    await blackout(Q);
+    Q.el.remove();
+    current = null;
+    await sleep(rand(1000, 2000));
+  }
+}
+run();
+})();
+</script>
+</body>
+</html>
