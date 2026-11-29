@@ -588,6 +588,7 @@ function place(q) {
   lastCenter = [best[0] + r.width / 2, best[1] + r.height / 2];
   Q.style = style; Q.hl = hl; Q.q = q;
   Q.el.dataset.book = q.b;
+  Q.el.dataset.lang = q.l || "en";
   Q.el.dataset.line = q.t.slice(0, 40);
   return Q;
 }
@@ -882,11 +883,33 @@ addEventListener("resize", () => { if (paused) positionPanel(); });
 
 /* ---------- main loop ---------- */
 const LANG = params.get("lang");
-const POOL = QUOTES.map((q, i) => i).filter(i => !LANG || (QUOTES[i].l || "en") === LANG);
-let deck = [];
+// one properly shuffled deck per language, dealt in a fixed rhythm so the mix stays even
+const RHYTHM = ["en", "fr", "en", "nl", "en", "fr"];
+const langOf = q => q.l || "en";
+const decks = {};
+let beat = 0, lastIdx = -1;
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function draw(lang) {
+  if (!decks[lang] || !decks[lang].length) {
+    const pool = QUOTES.map((_, i) => i).filter(i => langOf(QUOTES[i]) === lang);
+    if (!pool.length) return null;
+    decks[lang] = shuffle(pool);
+    // never repeat the quote that was just shown across a reshuffle
+    const n = decks[lang].length;
+    if (n > 1 && decks[lang][n - 1] === lastIdx) [decks[lang][0], decks[lang][n - 1]] = [decks[lang][n - 1], decks[lang][0]];
+  }
+  return decks[lang].pop();
+}
 function nextIndex() {
-  if (!deck.length) deck = (POOL.length ? POOL : QUOTES.map((_, i) => i)).slice().sort(() => Math.random() - .5);
-  return deck.pop();
+  let i = null;
+  if (LANG) i = draw(LANG);
+  for (let tries = 0; i === null && tries < RHYTHM.length; tries++) i = draw(RHYTHM[beat++ % RHYTHM.length]);
+  if (i === null) i = (Math.random() * QUOTES.length) | 0;
+  lastIdx = i;
+  return i;
 }
 
 addEventListener("resize", () => {
