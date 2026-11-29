@@ -133,7 +133,7 @@ body.paused .hint{opacity:0}
   <cite id="pBook"></cite>
   <p class="pa" id="pMeta"></p>
   <div class="pr">
-    <button class="pbtn primary" id="pSave" type="button">Save poem</button>
+    <button class="pbtn primary" id="pSave" type="button">Save quote</button>
     <a class="pbtn" id="pFind" target="_blank" rel="noopener">Find the book</a>
     <button class="pbtn" id="pResume" type="button">Resume</button>
   </div>
@@ -670,7 +670,7 @@ async function blackout(Q) {
   await sleep(850);
 }
 
-/* ---------- poem card (PNG) ---------- */
+/* ---------- quote card (PNG) ---------- */
 const CARD_W = 1080, CARD_H = 1350;
 const svgCache = new Map();
 function svgImage(str, color, slant) {
@@ -749,33 +749,17 @@ async function renderPoem(Q) {
     }
     ctx.globalAlpha = 1;
   };
-  const jag = (x, y, w, h) => {
-    ctx.beginPath();
-    const n = 6;
-    for (let i = 0; i <= n; i++) ctx.lineTo(x + w * i / n, y + rand(0, h * .08));
-    for (let i = n; i >= 0; i--) ctx.lineTo(x + w * i / n, y + h - rand(0, h * .08));
-    ctx.closePath(); ctx.fill();
-  };
 
-  // quote, all words lit, then bars over the redacted ones so the glow outlines them
-  let wi = 0; const bars = [];
+  // the whole quote, nothing redacted; highlighted words keep their colour
+  let wi = 0;
   for (let li = 0; li < lines.length; li++) {
     const y = y0 + li * lh;
     for (const w of lines[li]) {
       const k = keep.has(wi);
       await drawGlyphs(w.g, M + w.x, y, px, k ? hl.c : "#f3f2ec", k ? hl.g1 : "rgba(255,255,250,.8)", k ? hl.g2 : "rgba(255,255,250,.3)", 1);
-      if (!k) bars.push([M + w.x - px * .1, y - px * .14, w.w + px * .2, px * 1.28]);
       wi++;
     }
   }
-  ctx.fillStyle = "#000";
-  // merge neighbouring bars on a line into one marker stroke
-  bars.reduce((acc, b) => {
-    const l = acc[acc.length - 1];
-    if (l && Math.abs(l[1] - b[1]) < 1 && b[0] - (l[0] + l[2]) < px * style.wg + 1) l[2] = b[0] + b[2] - l[0];
-    else acc.push(b.slice());
-    return acc;
-  }, []).forEach(b => jag(...b));
 
   // attribution, uppercase faces only for the drawn styles
   const sy = y0 + lines.length * lh - (lh - px) + px * .9;
@@ -835,7 +819,7 @@ function setPaused(v) {
     document.getElementById("pMeta").textContent = `${q.a} · ${q.y}`;
     pFind.href = "https://openlibrary.org/search?q=" + encodeURIComponent(q.b + " " + q.a);
     panel.style.setProperty("--hl", hl.c);
-    pSave.textContent = "Save poem";
+    pSave.textContent = "Save quote";
     panel.hidden = false;
     positionPanel();
     pending = {Q: current, blob: null};
@@ -854,11 +838,11 @@ async function savePoem() {
   pSave.textContent = "Saving…";
   try {
     const blob = job.blob || await renderPoem(job.Q);
-    const name = `blackout-${slug(job.Q.q.b)}.png`;
+    const name = `blackoutquotes-${slug(job.Q.q.b)}.png`;
     const file = new File([blob], name, {type: "image/png"});
     if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({files: [file]})) {
       try { await navigator.share({files: [file], title: "Blackout Quotes"}); pSave.textContent = "Saved"; return; }
-      catch (e) { if (e && e.name === "AbortError") { pSave.textContent = "Save poem"; return; } }
+      catch (e) { if (e && e.name === "AbortError") { pSave.textContent = "Save quote"; return; } }
     }
     const url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();

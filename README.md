@@ -6,7 +6,7 @@ Live at [blackoutquotes.com](https://blackoutquotes.com).
 
 Each quote picks one of six machine typefaces (14-segment, slanted segment, thin tube, 5×7 dot-matrix, Special Elite typewriter, VT323 terminal) and one highlight colour. The highlighted words survive the blackout. Add `?style=seg|slant|tube|dots|elite|vt` to the URL to lock a typeface.
 
-Click, tap or press Space to pause a quote: the panel shows the book and author, links to it on Open Library, and saves the quote's blackout poem as a 1080×1350 PNG (share sheet on phones). Escape or Resume carries on; S saves while paused.
+Click, tap or press Space to pause a quote: the panel shows the book and author, links to it on Open Library, and saves the full quote as a 1080×1350 PNG in its typeface and highlight colour (share sheet on phones). Escape or Resume carries on; S saves while paused.
 
 Arrow keys (or a swipe on phones) skip forward and back through the quotes already shown. Add `?lang=en`, `?lang=fr` or `?lang=nl` to the URL to show only one language.
 
