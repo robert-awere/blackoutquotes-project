@@ -249,33 +249,90 @@ const live = document.getElementById("live");
 const params = new URLSearchParams(location.search);
 
 /* ---------- sound (opt-in) ---------- */
-let ac = null, noise = null, soundOn = false;
+let ac = null, noise = null, master = null, soundOn = false;
 const sndBtn = document.getElementById("snd");
+function initAudio() {
+  if (ac) return;
+  try {
+    // iOS: play through the silent switch like media, not like a ringtone
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    noise = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+    const d = noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -18; comp.ratio.value = 4; comp.attack.value = .002; comp.release.value = .08;
+    master = ac.createGain(); master.gain.value = .9;
+    const out = ac.createGain(); out.gain.value = .55;
+    master.connect(comp).connect(out).connect(ac.destination);
+    // unlock on iOS: start a silent buffer inside the tap
+    const unlock = ac.createBufferSource();
+    unlock.buffer = ac.createBuffer(1, 1, 22050); unlock.connect(ac.destination); unlock.start(0);
+  } catch (e) { ac = null; }
+}
 sndBtn.addEventListener("click", () => {
   soundOn = !soundOn;
-  if (soundOn && !ac) {
-    try {
-      ac = new (window.AudioContext || window.webkitAudioContext)();
-      noise = ac.createBuffer(1, ac.sampleRate * .6, ac.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    } catch (e) { ac = null; }
+  if (soundOn) {
+    initAudio();
+    if (ac) ac.resume().then(() => keyClick(true), () => {});
   }
-  if (ac) ac.resume();
   sndBtn.textContent = soundOn ? "Sound on" : "Sound off";
   sndBtn.setAttribute("aria-pressed", String(soundOn));
 });
-function burst(freq, q, vol, dur) {
-  if (!soundOn || !ac) return;
-  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  src.buffer = noise; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q;
+document.addEventListener("visibilitychange", () => {
+  if (ac && soundOn && document.visibilityState === "visible") ac.resume();
+});
+const live_ = () => soundOn && ac && ac.state === "running";
+function noiseHit(type, freq, q, vol, dur, at) {
+  const t = at ?? ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .002);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f).connect(g).connect(master);
+  src.start(t, Math.random() * .5); src.stop(t + dur + .02);
+}
+function thump(f0, f1, vol, dur) {
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .003);
   g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  src.connect(f).connect(g).connect(ac.destination); src.start(t); src.stop(t + dur + .02);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur + .02);
 }
-const keyClick = () => burst(rand(2200, 3600), 1.4, .5, .035);
-const spaceClick = () => burst(900, 1, .35, .06);
-const markerSound = ms => burst(rand(500, 800), .7, .12, ms / 1000);
+// typebar strike: sharp metallic click + a small body thump
+function keyClick(force) {
+  if (!live_() && !force) return;
+  if (!ac || ac.state !== "running") return;
+  noiseHit("highpass", rand(2500, 3800), .8, 1, .028);
+  noiseHit("bandpass", rand(1100, 1500), 2, .5, .045);
+  thump(rand(170, 210), 60, .45, .06);
+}
+function spaceClick() {
+  if (!live_()) return;
+  noiseHit("bandpass", 700, 1.2, .7, .07);
+  thump(120, 45, .5, .09);
+}
+// felt marker dragged across newsprint
+function markerSound(ms) {
+  if (!live_()) return;
+  const t = ac.currentTime, dur = ms / 1000, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; f.type = "bandpass"; f.Q.value = .9;
+  f.frequency.setValueAtTime(rand(900, 1300), t); f.frequency.linearRampToValueAtTime(rand(1800, 2400), t + dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.55, t + .03);
+  g.gain.setValueAtTime(.55, t + dur * .7); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f).connect(g).connect(master); src.start(t, Math.random() * .8); src.stop(t + dur + .02);
+}
+// end-of-line bell when a quote finishes typing
+function bell() {
+  if (!live_()) return;
+  const t = ac.currentTime;
+  [[2093, .22], [2637, .1], [4186, .05]].forEach(([fr, v]) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = "sine"; o.frequency.value = fr;
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .004);
+    g.gain.exponentialRampToValueAtTime(.0001, t + 1.4);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 1.45);
+  });
+}
 
 /* ---------- newspaper backdrop ---------- */
 (function buildPaper() {
@@ -441,6 +498,7 @@ async function type(Q) {
     await sleep(/[.,;:!?]/.test(s.ch) ? base * rand(3, 5) : base * rand(.6, 1.4));
   }
   Q.cursor.classList.remove("typing");
+  bell();
   live.textContent = Q.text;
 }
 
