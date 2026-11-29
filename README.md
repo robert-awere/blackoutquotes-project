@@ -4,4 +4,4 @@ Famous lines from 20th-century fiction type out one at a time in a glowing segme
 
 Live at [blackoutquotes.com](https://blackoutquotes.com).
 
-Single static `index.html`, no build step. Edit the `QUOTES` array near the top of the script to change the quotes.
+Single static `index.html`, no build step. Deployed on Vercel. Edit the `QUOTES` array near the top of the script to change the quotes.
