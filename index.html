@@ -24,7 +24,7 @@
 <meta name="twitter:image" content="https://blackoutquotes.com/og-image.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Special+Elite&family=VT323&family=Kalam:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Special+Elite&family=VT323&family=Kalam:wght@400;700&family=La+Belle+Aurore&display=swap">
 <style>
 /* Layout: full-bleed void. One glowing machine-type quote at a random spot, over a blacked-out newspaper that barely surfaces. */
 :root{
@@ -103,6 +103,25 @@ body.on-board .vignette{opacity:.55}
 .st-chalk .src{opacity:.7}
 .st-chalk .cursor{display:none}
 .st-chalk .c.on{animation:chalkin 150ms linear}
+/* ink medium: fountain pen on laid paper; the blackout is a black marker, as in real blackout poetry */
+.paperbg{position:fixed;inset:0;opacity:0;transition:opacity 1.2s ease;pointer-events:none;
+  background-color:#ece4d2;background-size:cover;background-position:center}
+body.on-paper .paperbg{opacity:1}
+body.on-paper .paper{opacity:0}
+body.on-paper .vignette{background:radial-gradient(ellipse at center,rgba(120,90,50,0) 50%,rgba(105,78,45,.3) 100%)}
+body.on-paper .hint{color:rgba(50,38,25,.5)}
+body.on-paper .snd{color:rgba(40,30,20,.7);border-color:rgba(40,30,20,.28)}
+.hint,.snd{transition:color 1s,border-color 1s}
+.st-ink::after{display:none}
+.st-ink .t{font-family:"La Belle Aurore","Segoe Script","Bradley Hand",cursive;color:var(--ink)}
+.st-ink .w{--ink:#1b2a5c;filter:url(#ink)}
+.st-ink .w.keep{--ink:var(--hl)}
+.st-ink .src{opacity:.75}
+.st-ink .cursor{display:none}
+.st-ink .c.on{animation:inkin 210ms linear,inkdry 1.9s ease-out}
+.st-ink .bar{background:#161514}
+@keyframes inkin{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes inkdry{from{filter:brightness(.5) saturate(1.7)}to{filter:none}}
 .st-chalk .bar{filter:blur(1.4px);
   background:repeating-linear-gradient(0deg,rgba(222,224,216,.07) 0 1px,transparent 1px 3px),
     linear-gradient(rgba(214,216,208,.17),rgba(214,216,208,.09)),#171918}
@@ -146,7 +165,14 @@ body.paused .hint{opacity:0}
 
 <div class="paper" id="paper" aria-hidden="true"></div>
 <div class="board" id="board" aria-hidden="true"></div>
+<div class="paperbg" id="paperbg" aria-hidden="true"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="ink" x="-5%" y="-10%" width="110%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="3" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="1.3" result="d"/>
+    <feGaussianBlur in="d" stdDeviation=".4" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="d"/></feMerge>
+  </filter>
   <filter id="chalk" x="-5%" y="-10%" width="110%" height="120%">
     <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="n"/>
     <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 1.7" result="m"/>
@@ -273,12 +299,25 @@ const CHALK_COLOURS = [
   {c:"#a9f0a1", g1:"rgba(169,240,161,.5)", g2:"rgba(169,240,161,.2)"},  // green chalk
 ];
 
+const INK_COLOURS = [
+  {c:"#b0231b", g1:"rgba(176,35,27,.3)", g2:"rgba(176,35,27,.1)"},   // red ink
+  {c:"#1d6a3b", g1:"rgba(29,106,59,.3)", g2:"rgba(29,106,59,.1)"},   // green ink
+  {c:"#5a2d8c", g1:"rgba(90,45,140,.3)", g2:"rgba(90,45,140,.1)"},   // violet ink
+  {c:"#0f6e7a", g1:"rgba(15,110,122,.3)", g2:"rgba(15,110,122,.1)"}, // turquoise ink
+];
+// each medium: highlight palette, body class that swaps the backdrop, base ink colour on the saved card
+const MEDIA = {
+  type:  {palette: null,  body: null},
+  chalk: {palette: null,  body: "on-board", text: "#f1f0e8"},
+  ink:   {palette: null,  body: "on-paper", text: "#1b2a5c"},
+};
+
 /* ---------- glyph helpers ---------- */
 const W = 60, H = 100;
 const pts = p => p.map(([x,y]) => x.toFixed(1)+","+y.toFixed(1)).join(" ");
 const CLEAN = {"‘":"'","’":"'","“":'"',"”":'"',"—":"-","–":"-","…":"."};
 // drawn faces have no ligature glyphs: spell them out before splitting into characters
-const isFontStyle = st => st.id === "elite" || st.id === "vt" || st.id === "chalk";
+const isFontStyle = st => ["elite", "vt", "chalk", "ink"].includes(st.id);
 const shown = (st, t) => isFontStyle(st) ? t : t.replace(/œ/g, "oe").replace(/Œ/g, "OE").replace(/æ/g, "ae").replace(/Æ/g, "AE");
 const norm = ch => (CLEAN[ch] || ch).normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
 const svg = (w, px, body) => `<svg viewBox="0 0 ${w} ${H}" width="${(px*w/H).toFixed(2)}" height="${px.toFixed(2)}" aria-hidden="true">${body}</svg>`;
@@ -377,6 +416,12 @@ const chalkGlyph = (ch, px) => {
     `transform:translateY(${((Math.random()-.5)*px*.1).toFixed(2)}px) rotate(${((Math.random()-.5)*5).toFixed(2)}deg);opacity:${(.82+Math.random()*.18).toFixed(2)}`;
   return `<span class="t" style="${st}">${esc(ch)}</span>`;
 };
+const inkGlyph = (ch, px) => {
+  ch = CLEAN[ch] || ch;
+  const st = `font-size:${(px*1.5).toFixed(2)}px;line-height:${px.toFixed(2)}px;height:${px.toFixed(2)}px;` +
+    `transform:translateY(${((Math.random()-.5)*px*.06).toFixed(2)}px) rotate(${((Math.random()-.5)*2.4).toFixed(2)}deg);opacity:${(.86+Math.random()*.14).toFixed(2)}`;
+  return `<span class="t" style="${st}">${esc(ch)}</span>`;
+};
 // medium: what the quote is written with. "type" = glowing machine display; "chalk" = blackboard.
 // w: relative chance of being picked.
 const STYLES = [
@@ -387,6 +432,7 @@ const STYLES = [
   {id:"elite", glyph:fontGlyph(1.3, true), cg:.0, wg:.42},
   {id:"vt",    glyph:fontGlyph(1.45,false), cg:.0, wg:.38},
   {id:"chalk", glyph:chalkGlyph, cg:.0, wg:.34, medium:"chalk", w:2},
+  {id:"ink",   glyph:inkGlyph,   cg:.0, wg:.4,  medium:"ink",   w:2},
 ];
 STYLES.forEach(st => { st.medium = st.medium || "type"; st.w = st.w || 1; });
 function pickStyle() {
@@ -528,6 +574,19 @@ function chalkScreech(dur) {
   o.connect(bp).connect(am).connect(g).connect(master);
   [o, vib, slip].forEach(n => { n.start(t); n.stop(t + dur + .02); });
 }
+// fountain pen: a fine, dry scratch of the nib; a soft tick as it lifts between words
+function nibStroke() {
+  if (!live_()) return;
+  const t = ac.currentTime, dur = rand(.06, .13);
+  const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), hp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noise; bp.type = "bandpass"; bp.frequency.value = rand(3400, 5200); bp.Q.value = 1.3;
+  hp.type = "highpass"; hp.frequency.value = 2200;
+  g.gain.setValueAtTime(.0001, t);
+  for (let k = 0, n = Math.ceil(dur / .009); k < n; k++) g.gain.linearRampToValueAtTime(rand(.06, .26), t + k * .009);
+  g.gain.linearRampToValueAtTime(.0001, t + dur);
+  src.connect(bp).connect(hp).connect(g).connect(master); src.start(t, Math.random() * .8); src.stop(t + dur + .02);
+}
+function nibLift() { if (live_()) noiseHit("bandpass", 2600, 3, .09, .012); }
 function chalkTap() { if (live_()) noiseHit("bandpass", 1100, 4, .2, .02); }
 
 // end-of-line bell when a quote finishes typing
@@ -542,6 +601,33 @@ function bell() {
     o.connect(g).connect(master); o.start(t); o.stop(t + 1.45);
   });
 }
+
+/* ---------- laid writing paper: fibres, laid and chain lines, a stain or two, darker edges ---------- */
+let PAPER_URL = "";
+(function buildPaperBg() {
+  try {
+    const W = 1600, H = 1000, cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const c = cv.getContext("2d");
+    const g = c.createRadialGradient(W * .5, H * .45, 150, W * .5, H * .5, W * .75);
+    g.addColorStop(0, "#f3ecdc"); g.addColorStop(1, "#e2d6bd");
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    for (let y = 0; y < H; y += 7) { c.fillStyle = "rgba(120,100,70,.03)"; c.fillRect(0, y, W, 1); }        // laid lines
+    for (let x = rand(40, 120); x < W; x += 150) { c.fillStyle = "rgba(120,100,70,.045)"; c.fillRect(x, 0, 2, H); } // chain lines
+    for (let i = 0; i < 7000; i++) {                                                                    // fibres
+      c.strokeStyle = `rgba(110,90,60,${rand(.03, .1).toFixed(3)})`; c.lineWidth = rand(.3, .9);
+      const x = rand(0, W), y = rand(0, H), a = rand(0, Math.PI), l = rand(2, 9);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
+    }
+    for (let i = 0; i < 3; i++) {                                                                       // faint stains
+      const x = rand(0, W), y = rand(0, H), r = rand(60, 200), st = c.createRadialGradient(x, y, r * .2, x, y, r);
+      st.addColorStop(0, "rgba(150,110,60,.05)"); st.addColorStop(.85, "rgba(150,110,60,.07)"); st.addColorStop(1, "rgba(150,110,60,0)");
+      c.fillStyle = st; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    }
+    PAPER_URL = cv.toDataURL("image/jpeg", .86);
+    document.getElementById("paperbg").style.backgroundImage = `url(${PAPER_URL})`;
+  } catch (e) {}
+})();
 
 /* ---------- blackboard backdrop: black slate, ghosts of old lessons, eraser streaks, chalk dust ---------- */
 let BOARD_URL = "";
@@ -702,9 +788,9 @@ function place(q) {
   let style = forced;
   while (!style || (!forced && style === lastStyle)) style = pickStyle();
   let hl;
-  const palette = style.medium === "chalk" ? CHALK_COLOURS : HIGHLIGHTS;
+  const palette = {chalk: CHALK_COLOURS, ink: INK_COLOURS}[style.medium] || HIGHLIGHTS;
   do hl = pickFrom(palette); while (hl === lastHl);
-  document.body.classList.toggle("on-board", style.medium === "chalk");
+  for (const m in MEDIA) if (MEDIA[m].body) document.body.classList.toggle(MEDIA[m].body, m === style.medium);
   lastStyle = style; lastHl = hl;
   const words = q.t.split(/\s+/).filter(Boolean);
   const keep = chooseKeep(words);
@@ -763,18 +849,18 @@ function moveCursor(Q, s, after) {
 
 async function type(Q) {
   const chars = Q.seq.filter(s => !s.space);
-  const chalk = Q.style.medium === "chalk";
-  const base = clamp(4200 / chars.length, 34, 72) * (chalk ? 1.25 : 1);
+  const med = Q.style.medium, chalk = med === "chalk", ink = med === "ink";
+  const base = clamp(4200 / chars.length, 34, 72) * (chalk ? 1.25 : ink ? 1.35 : 1);
   Q.cursor.classList.add("typing");
   for (const s of Q.seq) {
-    if (s.space) { chalk ? chalkTap() : spaceClick(); await wait(s.pause || base * rand(1.2, 1.8)); continue; }
+    if (s.space) { chalk ? chalkTap() : ink ? nibLift() : spaceClick(); await wait(s.pause || base * rand(1.2, 1.8)); continue; }
     s.el.classList.add("on");
-    chalk ? chalkStroke() : keyClick();
+    chalk ? chalkStroke() : ink ? nibStroke() : keyClick();
     moveCursor(Q, s, true);
     await wait(/[.,;:!?]/.test(s.ch) ? base * rand(3, 5) : base * rand(.6, 1.4));
   }
   Q.cursor.classList.remove("typing");
-  if (!chalk) bell();
+  if (med === "type") bell();
   live.textContent = Q.text;
 }
 
@@ -846,12 +932,13 @@ async function renderPoem(Q) {
   cv.width = CARD_W; cv.height = CARD_H;
   const ctx = cv.getContext("2d");
   // text is drawn on a transparent layer; the background goes underneath at the end
-  const chalk = style.medium === "chalk";
+  const chalk = style.medium === "chalk", ink = style.medium === "ink", type = style.medium === "type";
+  const baseCol = (MEDIA[style.medium] && MEDIA[style.medium].text) || "#f3f2ec";
   const isFont = isFontStyle(style);
   const family = style.id === "elite" ? '"Special Elite", "Courier New", monospace'
-    : chalk ? '"Kalam", "Segoe Print", cursive' : '"VT323", monospace';
+    : chalk ? '"Kalam", "Segoe Print", cursive' : ink ? '"La Belle Aurore", "Segoe Script", cursive' : '"VT323", monospace';
   const fw = chalk ? "bold " : "";
-  const fScale = style.id === "elite" ? 1.3 : chalk ? 1.32 : 1.45;
+  const fScale = style.id === "elite" ? 1.3 : chalk ? 1.32 : ink ? 1.5 : 1.45;
   const slant = style.id === "slant";
 
   // measure a word as a list of glyph boxes at size px
@@ -888,7 +975,7 @@ async function renderPoem(Q) {
     ctx.globalAlpha = alpha;
     let cx = x;
     for (const c of g) {
-      const passes = chalk ? [[size * .04, "rgba(240,240,230,.25)"]] : [[size * .3, glow2], [size * .05, glow1]];
+      const passes = chalk ? [[size * .04, "rgba(240,240,230,.25)"]] : ink ? [[size * .015, "rgba(20,25,60,.35)"]] : [[size * .3, glow2], [size * .05, glow1]];
       for (const [blur, col] of passes) {
         ctx.save();
         ctx.shadowBlur = blur; ctx.shadowColor = col;
@@ -913,7 +1000,7 @@ async function renderPoem(Q) {
     const y = y0 + li * lh;
     for (const w of lines[li]) {
       const k = keep.has(wi);
-      await drawGlyphs(w.g, M + w.x, y, px, k ? hl.c : "#f3f2ec", k ? hl.g1 : "rgba(255,255,250,.8)", k ? hl.g2 : "rgba(255,255,250,.3)", 1);
+      await drawGlyphs(w.g, M + w.x, y, px, k ? hl.c : baseCol, k ? hl.g1 : "rgba(255,255,250,.8)", k ? hl.g2 : "rgba(255,255,250,.3)", 1);
       wi++;
     }
   }
@@ -921,14 +1008,14 @@ async function renderPoem(Q) {
   // attribution, uppercase faces only for the drawn styles
   const sy = y0 + lines.length * lh - (lh - px) + px * .9;
   for (let li = 0; li < src.length; li++)
-    for (const w of src[li]) await drawGlyphs(w.g, M + w.x, sy + li * slh, spx, "#f3f2ec", "rgba(255,255,250,.6)", "rgba(255,255,250,.2)", .6);
+    for (const w of src[li]) await drawGlyphs(w.g, M + w.x, sy + li * slh, spx, baseCol, "rgba(255,255,250,.6)", "rgba(255,255,250,.2)", .6);
 
   // footer mark in the 14-segment face
   const seg = STYLES[0].glyph, mark = "BLACKOUTQUOTES.COM";
   let fx = M;
   for (const ch of mark) {
     const str = seg(ch, 24), w = parseFloat(str.match(/width="([\d.]+)"/)[1]);
-    const img = await svgImage(str, "#f3f2ec", false);
+    const img = await svgImage(str, ink ? "#2a2620" : "#f3f2ec", false);
     ctx.globalAlpha = .55; ctx.drawImage(img, fx, CARD_H - 100, w, 24); ctx.globalAlpha = 1;
     fx += w + 4;
   }
@@ -948,18 +1035,19 @@ async function renderPoem(Q) {
   const out = document.createElement("canvas");
   out.width = CARD_W; out.height = CARD_H;
   const o = out.getContext("2d");
-  if (chalk && BOARD_URL) {
-    const bg = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = BOARD_URL; });
+  const bgURL = chalk ? BOARD_URL : ink ? PAPER_URL : "";
+  if (bgURL) {
+    const bg = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = bgURL; });
     const sc = Math.max(CARD_W / bg.width, CARD_H / bg.height);
     o.drawImage(bg, (CARD_W - bg.width * sc) / 2, (CARD_H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
-  } else { o.fillStyle = chalk ? "#1d2924" : "#070707"; o.fillRect(0, 0, CARD_W, CARD_H); }
+  } else { o.fillStyle = chalk ? "#121413" : ink ? "#ece4d2" : "#070707"; o.fillRect(0, 0, CARD_W, CARD_H); }
   o.drawImage(cv, 0, 0);
-  if (!chalk) {
+  if (type) {
     o.fillStyle = "rgba(7,7,7,.55)";
     for (let y = 0; y < CARD_H; y += 6) o.fillRect(0, y + 3, CARD_W, 2);
   }
   const vg = o.createRadialGradient(CARD_W / 2, CARD_H / 2, CARD_H * .3, CARD_W / 2, CARD_H / 2, CARD_H * .8);
-  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, chalk ? "rgba(0,0,0,.45)" : "rgba(0,0,0,.6)");
+  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, chalk ? "rgba(0,0,0,.45)" : ink ? "rgba(105,78,45,.3)" : "rgba(0,0,0,.6)");
   o.fillStyle = vg; o.fillRect(0, 0, CARD_W, CARD_H);
   return new Promise(r => out.toBlob(r, "image/png"));
 }
@@ -1133,7 +1221,7 @@ stage.addEventListener("touchend", e => {
 async function run() {
   try {
     await Promise.race([
-      Promise.all(['20px "Special Elite"', '20px "VT323"', 'bold 20px "Kalam"', '12px "Old Standard TT"'].map(f => document.fonts.load(f))),
+      Promise.all(['20px "Special Elite"', '20px "VT323"', 'bold 20px "Kalam"', '20px "La Belle Aurore"', '12px "Old Standard TT"'].map(f => document.fonts.load(f))),
       sleep(2500),
     ]);
   } catch (e) {}

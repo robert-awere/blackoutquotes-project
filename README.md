@@ -4,7 +4,7 @@ Famous lines from 20th-century fiction (75 quotes in English, French and Dutch, 
 
 Live at [blackoutquotes.com](https://blackoutquotes.com).
 
-Quotes are written in one of two media. Usually it's glowing machine type: one of six typefaces (14-segment, slanted segment, thin tube, 5×7 dot-matrix, Special Elite typewriter, VT323 terminal) and one highlight colour. About one quote in four is chalk on a blackboard instead, written by hand with chalk-scratch sounds and coloured-chalk highlights. The highlighted words survive the blackout either way. Add `?style=seg|slant|tube|dots|elite|vt|chalk` to the URL to lock a typeface.
+Quotes are written in one of three media. Usually it's glowing machine type: one of six typefaces (14-segment, slanted segment, thin tube, 5×7 dot-matrix, Special Elite typewriter, VT323 terminal) and one highlight colour. Some quotes are chalk on a smeared blackboard instead (chalk scratches, the odd screech, coloured-chalk highlights), and some are fountain pen on laid paper (nib scratch, coloured-ink highlights, blacked out with a marker). The highlighted words survive the blackout either way. Add `?style=seg|slant|tube|dots|elite|vt|chalk|ink` to the URL to lock a typeface.
 
 Click, tap or press Space to pause a quote: the panel shows the book and author, links to it on Open Library, and saves the full quote as a 1080×1350 PNG in its typeface and highlight colour (share sheet on phones). Escape or Resume carries on; S saves while paused.
 
